@@ -378,4 +378,3 @@ buttons.forEach(button => button.addEventListener('click', () => {
   document.querySelectorAll('[data-sales-filter]').forEach(filter => { filter.hidden = view === 'finance'; });
   load();
 }));
-load();

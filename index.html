@@ -11,10 +11,16 @@
 <script src="dashboard.js" defer></script>
 </head>
 <body>
-<header><div class="brand"><span class="mark" aria-hidden="true">B</span><strong>Bento</strong></div><span class="source">Base local · AVEC</span><button id="print" type="button" disabled>Imprimir / PDF</button></header>
-<main>
-<label id="open-db">Abrir base do Bento neste dispositivo
-<input type="file" accept=".sqlite3,.sqlite,.db" id="database"></label>
+<header><div class="brand"><span class="mark" aria-hidden="true">B</span><strong>Bento</strong></div><span class="source">AVEC</span><button id="print" type="button" disabled>Imprimir / PDF</button><button type="button" id="exit" hidden>Sair</button></header>
+<form id="unlock">
+<p class="eyebrow">BENTO · GESTÃO EXECUTIVA</p>
+<h1>Acessar painel</h1>
+<label for="secret">Senha de acesso</label>
+<input id="secret" type="password" autocomplete="current-password" required>
+<button type="submit">Entrar</button>
+<p id="notice" role="status">A base será aberta neste dispositivo.</p>
+</form>
+<main hidden>
 <section class="intro">
 <div><p class="eyebrow">GESTÃO EXECUTIVA</p><h1>Dashboard executivo</h1></div>
 <p id="reference" class="reference"></p>

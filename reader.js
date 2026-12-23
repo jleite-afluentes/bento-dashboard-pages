@@ -1,26 +1,41 @@
 let localDatabase;
-const input = document.querySelector('#database');
-input.addEventListener('change', async () => {
-  const file = input.files[0];
-  if (!file) return;
+const loginForm = document.querySelector('#unlock');
+const loginStatus = document.querySelector('#notice');
+const passwordField = document.querySelector('#secret');
+const submitLogin = loginForm.querySelector('button');
+loginForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (submitLogin.disabled) return;
+  submitLogin.disabled = true;
+  loginStatus.textContent = 'Abrindo a base…';
+  let failure = 'Não foi possível baixar a base. Confira sua conexão e tente novamente.';
   try {
+    const response = await fetch('./bento.enc', {cache:'no-store'});
+    if (!response.ok) throw Error();
+    const data = new Uint8Array(await response.arrayBuffer());
+    failure = 'Senha incorreta ou base inválida. Tente novamente.';
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(passwordField.value.trim()), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({name:'PBKDF2', salt:data.slice(0,16), iterations:600000, hash:'SHA-256'}, material, {name:'AES-GCM', length:256}, false, ['decrypt']);
+    const bytes = await crypto.subtle.decrypt({name:'AES-GCM', iv:data.slice(16,28)}, key, data.slice(28));
+    failure = 'Erro ao abrir os indicadores. Recarregue a página.';
     const SQL = await initSqlJs();
-    const candidate = new SQL.Database(new Uint8Array(await file.arrayBuffer()));
-    candidate.run('PRAGMA query_only=ON');
-    candidate.run('PRAGMA trusted_schema=OFF');
-    candidate.exec('SELECT sale.item, payment.method, ledger.category, gift.discount FROM sale,payment,ledger,gift LIMIT 0');
-    localDatabase?.close();
-    localDatabase = candidate;
-    person = '';
-    search = '';
-    controls.period.value = 'month';
-    custom.hidden = true;
-    startInput.value = endInput.value = '';
+    localDatabase = new SQL.Database(new Uint8Array(bytes));
+    localDatabase.run('PRAGMA query_only=ON');
+    localDatabase.run('PRAGMA trusted_schema=OFF');
     await load();
+    loginForm.hidden = true;
+    document.querySelector('main').hidden = false;
+    document.querySelector('#exit').hidden = false;
   } catch {
-    alert('Não foi possível abrir a base. Escolha o arquivo bento.sqlite3 gerado pelo Bento.');
+    loginStatus.textContent = failure;
+    passwordField.focus();
+  } finally {
+    passwordField.value = '';
+    submitLogin.disabled = false;
   }
 });
+document.querySelector('#exit').onclick = () => location.reload();
+window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 
 function localAnalysis(options) {
   if (!localDatabase) throw new Error('Selecione o arquivo bento.sqlite3 para começar. Os dados são lidos neste dispositivo.');
