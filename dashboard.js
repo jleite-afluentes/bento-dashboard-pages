@@ -110,7 +110,7 @@ function reservationPanel(days) {
   const heading = `<section class="week-picker"><div><h2>Agendamentos · salão inteiro</h2>
     <p>Histórico de ${range(history[0].day, last)}. Os filtros de segmento e item se aplicam às vendas.</p></div>
     <button type="button" id="recent-bookings" class="delta">Ver última semana completa do histórico</button></section>`;
-  if (!bookings) return heading + '<p class="note">Sem registros de agenda nesta semana. As comandas continuam disponíveis abaixo.</p>';
+  if (!bookings) return heading + '<p class="note">Sem registros de agenda neste recorte. As comandas continuam disponíveis abaixo.</p>';
   return heading + cards([
     ['Reservas',integer.format(bookings),'Registros por serviço, incluindo cancelamentos'],
     ['Pagas ou finalizadas', integer.format(count('paid')+count('finished')), 'Conforme o status na agenda'],
@@ -128,6 +128,7 @@ dashboard.addEventListener('click', event => {
   if (!event.target.closest('#recent-bookings')) return;
   const last = data.current.agenda.at(-1).day;
   const monday = offsetDay(last, -weekdayIndex(last) - 7);
+  monthlyAgenda = false;
   selectedWeek = monday;
   controls.period.value = 'custom';
   custom.hidden = false;
@@ -167,6 +168,54 @@ function capacityPanel(days) {
     `<p class="note">${seats} posições × ${hours} horas de funcionamento = <strong>${integer.format(seats*hours)} horas de atendimento possíveis</strong> no recorte. Cada posição conta uma hora por hora aberta. Capacidade teórica, sem descontar pausas, bloqueios, feriados ou indisponibilidade da equipe.</p>`;
 }
 
+let monthlyAgenda = false, selectedMonth = '', heatMetric = 'sales';
+const heatFields = {sales:'Faturamento', commands:'Comandas', services:'Itens de serviço', bookings:'Reservas', clients:'Clientes na agenda', cancelled:'Cancelamentos', absent:'Faltas'};
+function heatMap(days) {
+  const agenda = new Map((data.current.agenda || []).map(r => [r.day,r]));
+  const reservations = ['bookings','clients','cancelled','absent'].includes(heatMetric);
+  const points = days.map(({day,row,covered}) => {
+    const value = covered ? (reservations ? agenda.get(day) : row)?.[heatMetric] : undefined;
+    return {day, value, covered};
+  });
+  const valid = points.filter(p => p.value != null);
+  const top = valid.sort((a,b) => b.value-a.value)[0];
+  const format = n => heatMetric === 'sales' ? money(n) : integer.format(n);
+  const tone = v => v == null ? 'missing' : v < 0 ? 'negative' : v === 0 ? 'zero' : 'level'+Math.ceil(5*v/top.value);
+  const cells = points.map(({day,value,covered}) => {
+    const shown = value == null ? '—' : format(value);
+    return `<button type="button" data-day="${day}" class="${tone(value)}" ${covered?'':'disabled'} aria-label="${date(day)}, ${heatFields[heatMetric]}, ${covered ? value==null?'sem registro':shown:'fora do período'}">
+      <span>${day.slice(8)}${monthlyAgenda?'':'/'+day.slice(5,7)}</span><strong>${shown}</strong><small>${value==null?'—':heatMetric==='sales'?new Intl.NumberFormat('pt-BR',{notation:'compact',maximumFractionDigits:1}).format(value/100):shown}</small></button>`;
+  }).join('');
+  return `<section class="panel heat"><div class="week-picker"><div><h2>Mapa de calor</h2>
+    <p>${reservations?'Agenda do salão inteiro · todos os segmentos':'Vendas com os filtros selecionados'} · ${valid.length} dias com registros</p></div>
+    <label>Indicador<select id="heat-field">${Object.entries(heatFields).map(([k,v])=>`<option value="${k}" ${k===heatMetric?'selected':''}>${v}</option>`).join('')}</select></label></div>
+    <div class="heat-scroll"><div class="heat-grid">${weekdays.map(n=>`<b>${n}</b>`).join('')}${'<i></i>'.repeat(weekdayIndex(points[0].day))}${cells}</div></div>
+    <div class="heat-key">Menor ${[1,2,3,4,5].map(n=>`<i class="level${n}"></i>`).join('')} Maior · — sem registro · 0 registrado</div>
+    <p id="day-summary" aria-live="polite">${top ? `Pico de ${heatFields[heatMetric].toLowerCase()} em ${date(top.day)} · <strong>${format(top.value)}</strong>. Selecione um dia para ver os detalhes.` : 'Sem registros neste recorte. Escolha outro período ou indicador.'}</p>
+    <p class="detail">Cores relativas ao maior valor exibido. Toque para consultar o valor exato. O movimento diário não mede a ocupação em horas.</p></section>`;
+}
+
+dashboard.addEventListener('click', event => {
+  const mode = event.target.closest('[data-scale]');
+  if (mode) {
+    monthlyAgenda = mode.dataset.scale === 'month';
+    render();
+    document.querySelector('[data-scale][aria-pressed=true]').focus({preventScroll:true});
+    return;
+  }
+  const cell = event.target.closest('[data-day]');
+  if (!cell) return;
+  const d = cell.dataset.day;
+  const sale = data.current.daily.find(r=>r.day===d);
+  const booking = data.current.agenda?.find(r=>r.day===d);
+  dashboard.querySelectorAll('[data-day]').forEach(el=>el.setAttribute('aria-pressed',String(el===cell)));
+  document.querySelector('#day-summary').textContent = [
+    date(d),opening(d).label,
+    sale ? money(sale.sales)+' em '+sale.commands+' comandas · '+sale.services+' itens de serviço' : 'Sem vendas registradas no filtro',
+    booking ? booking.bookings+' reservas no salão · '+booking.clients+' clientes · '+booking.cancelled+' cancelamentos · '+booking.absent+' faltas' : 'Sem dados da agenda'
+  ].join(' · ');
+});
+
 function agendaView() {
   const {start, cutoff, daily} = data.current;
   const first = start < data.first ? data.first : start;
@@ -174,9 +223,14 @@ function agendaView() {
   const weeks = [];
   for (let d = offsetDay(cutoff, -weekdayIndex(cutoff)); offsetDay(d, 6) >= first; d = offsetDay(d, -7)) weeks.push(d);
   if (!weeks.includes(selectedWeek)) selectedWeek = weeks[0];
-  const days = weekdays.map((name, i) => {
-    const day = offsetDay(selectedWeek, i);
-    const label = name + ' ' + day.slice(5).split('-').reverse().join('/');
+  const months = [];
+  for (let d=cutoff.slice(0,7)+'-01'; d.slice(0,7)>=first.slice(0,7); d=offsetDay(d,-1).slice(0,7)+'-01') months.push(d.slice(0,7));
+  if (!months.includes(selectedMonth)) selectedMonth = months[0];
+  const begin = monthlyAgenda ? selectedMonth+'-01' : selectedWeek;
+  const countDays = monthlyAgenda ? new Date(Date.UTC(+begin.slice(0,4), +begin.slice(5,7), 0)).getUTCDate() : 7;
+  const days = Array.from({length:countDays}, (_,i) => {
+    const day = offsetDay(begin,i);
+    const label = weekdays[weekdayIndex(day)] + ' ' + day.slice(5).split('-').reverse().join('/');
     return {day, label, row: byDate.get(day), covered: day >= first && day <= cutoff};
   });
   const entries = days.filter(d => d.row).map(d => d.row);
@@ -196,18 +250,21 @@ function agendaView() {
     return [name, rows.length, rows.length ? mean(data.current, volume, i).toLocaleString('pt-BR', {maximumFractionDigits:1}) : '—',
       avg == null ? '—' : money(avg), ...(previous() ? [base == null ? '—' : money(base)] : [])];
   });
-  return `<section class="week-picker"><div><h2>Movimento semanal</h2>
-    <p>${range(chartDays[0].day, chartDays.at(-1).day)}${chartDays.length < 7 ? ' · semana parcial' : ''}</p></div>
-    <label>Semana de referência<select id="week">${weeks.map(w => `<option value="${w}" ${w===selectedWeek?'selected':''}>${range(w,offsetDay(w,6))}</option>`).join('')}</select></label></section>` +
-    cards([
-      ['Faturamento da semana',money(total(entries,'sales')),'Vendas pela data da comanda'],
+  const options = monthlyAgenda ? months.map(m=>`<option value="${m}" ${m===selectedMonth?'selected':''}>${month(m)}</option>`) :
+    weeks.map(w=>`<option value="${w}" ${w===selectedWeek?'selected':''}>${range(w,offsetDay(w,6))}</option>`);
+  return `<section class="week-picker"><div><button data-scale="week" aria-pressed="${!monthlyAgenda}">Semanal</button>
+    <button data-scale="month" aria-pressed="${monthlyAgenda}">Mensal</button>
+    <p>${range(chartDays[0].day,chartDays.at(-1).day)}${chartDays.length<countDays?' · período parcial':''}</p></div>
+    <label>${monthlyAgenda?'Mês':'Semana'} de referência<select id="week">${options.join('')}</select></label></section>` +
+    heatMap(days) + cards([
+      [monthlyAgenda?'Faturamento do mês':'Faturamento da semana',money(total(entries,'sales')),'Vendas pela data da comanda'],
       [volumeLabel, integer.format(total(entries,volume)),peak?.[volume] ? 'Pico em ' + date(peak.day) + ' · ' + peak[volume] : 'Sem movimento registrado'],
       ['Comandas totais',integer.format(total(entries,'commands')),'Dentro dos filtros selecionados'],
       ['Ocupação da agenda','Indisponível','Faltam horários completos e duração dos atendimentos.']
     ]) + capacityPanel(days) + reservationPanel(days) + `<h2>Vendas pela data da comanda</h2><div class="panels">
     ${chart(volumeLabel + ' por dia',plot(volume),{format:v=>integer.format(v)})}
     ${chart('Faturamento por dia',plot('sales'))}</div>
-    ${table('Detalhamento da semana',['Dia','Faturamento','Comandas','Comandas com serviço','Itens de serviço','% do faturamento'],
+    ${table(monthlyAgenda?'Detalhamento do mês':'Detalhamento da semana',['Dia','Faturamento','Comandas','Comandas com serviço','Itens de serviço','% do faturamento'],
       days.map(({label,row,covered}) => !covered ? [label,'Fora do recorte','—','—','—','—'] :
       [label,row ? money(row.sales) : 'Sem registro',row?.commands ?? 0,row?.service_orders ?? 0,row?.services ?? 0,ratio(row?.sales ?? 0,total(entries,'sales'))]))}
     <p class="note">Uma comanda pode incluir vários serviços. O volume indica vendas registradas, sem medir horas ocupadas ou reservas. Dias sem registros podem incluir folgas. O último dia da base pode estar incompleto.</p>
@@ -215,8 +272,15 @@ function agendaView() {
     <p class="note">Médias calculadas apenas sobre datas com vendas no recorte. O faturamento inclui itens sem entrada financeira.</p>`;
 }
 dashboard.addEventListener('change', event => {
+  if (event.target.id === 'heat-field') {
+    heatMetric = event.target.value;
+    render();
+    document.querySelector('#heat-field').focus({preventScroll:true});
+    return;
+  }
   if (event.target.id !== 'week') return;
-  selectedWeek = event.target.value;
+  if (monthlyAgenda) selectedMonth = event.target.value;
+  else selectedWeek = event.target.value;
   render();
   document.querySelector('#week').focus({preventScroll:true});
 });

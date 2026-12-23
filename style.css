@@ -146,6 +146,33 @@ input[type=checkbox]{accent-color:var(--green);width:1.1rem;height:1.1rem}
 .week-picker ~ .panel{margin-top:1rem}
 .week-picker + .metrics .value{font-size:clamp(1.35rem,2.3vw,1.9rem)}
 @media print{.week-picker label{display:none}}
+.heat{margin-bottom:1rem}
+.heat .week-picker{margin-top:0}
+.heat-scroll{overflow-x:auto}
+.heat-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.35rem;min-width:46rem;text-align:center;font-size:.82rem}
+.heat-grid button{display:grid;gap:.45rem;text-align:left;padding:.6rem .45rem;border:0;border-radius:.55rem;color:#103d32;font-variant-numeric:tabular-nums}
+.heat-grid button:disabled{opacity:.38;cursor:default}
+.heat-grid button:is(:hover,:focus-visible,[aria-pressed=true]){box-shadow:inset 0 0 0 3px #bb783a;outline-offset:-3px}
+.heat .missing{background:repeating-linear-gradient(135deg,#f7f8f6 0 5px,#ecefea 5px 7px)}
+.heat .zero{background:white;border:1px solid #c8d7d0}
+.heat .negative{background:#fce4df}
+.heat .level1{background:#e1f1de}
+.heat .level2{background:#b6e0bd}
+.heat .level3{background:#79c49d}
+.heat .level4{background:#25755b;color:white}
+.heat .level5{background:#104734;color:white}
+.heat-key{display:flex;align-items:center;gap:.25rem;flex-wrap:wrap;font-size:.78rem;margin:.8rem 0;color:var(--muted)}
+.heat-key i{width:1.1rem;height:.8rem;border-radius:.18rem}
+#day-summary{font-weight:600;color:var(--green)}
+@media print{.heat-grid{min-width:0;font-size:7pt}.heat-grid button{display:grid!important;padding:.3rem .1rem}.heat-scroll{overflow:visible}}
+.heat-grid small{display:none}
+@media screen and (max-width:850px){
+  .heat{padding:.65rem}
+  .heat-grid{min-width:0;gap:3px;font-size:.72rem}
+  .heat-grid button{padding:.45rem .05rem;min-height:48px;text-align:center;justify-items:center;grid-template-columns:minmax(0,1fr)}
+  .heat-grid strong{display:none}
+  .heat-grid small{display:block;font-size:clamp(.61rem,2.5vw,.8rem);font-weight:650;overflow-wrap:anywhere}
+}
 
 #unlock{width:min(90%,420px);margin:10vh auto;background:white;border-radius:20px;padding:2rem;box-shadow:0 12px 40px #193c2912}
 #unlock h1{font-size:2rem;margin:1rem 0 2rem}
