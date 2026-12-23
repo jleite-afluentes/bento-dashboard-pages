@@ -4,21 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bento | Dashboard executivo</title>
-<link rel="stylesheet" href="style.css">
-<script src="sql-wasm.js" defer></script>
-<script src="queries.js" defer></script>
-<script src="reader.js" defer></script>
-<script src="dashboard.js" defer></script>
+<link rel="stylesheet" href="style.css?v=login2">
+<script src="sql-wasm.js?v=login2" defer></script>
+<script src="queries.js?v=login2" defer></script>
+<script src="reader.js?v=login2" defer></script>
+<script src="dashboard.js?v=login2" defer></script>
 </head>
 <body>
 <header><div class="brand"><span class="mark" aria-hidden="true">B</span><strong>Bento</strong></div><span class="source">AVEC</span><button id="print" type="button" disabled>Imprimir / PDF</button><button type="button" id="exit" hidden>Sair</button></header>
-<form id="unlock">
+<form id="unlock" data-version="76b79b9d828870b70ebfcf60a5c2287c7ad44398e9f5ba2e4f579db5c951b17c">
 <p class="eyebrow">BENTO · GESTÃO EXECUTIVA</p>
 <h1>Acessar painel</h1>
 <label for="secret">Senha de acesso</label>
-<input id="secret" type="password" autocomplete="current-password" required>
-<button type="submit">Entrar</button>
-<p id="notice" role="status">A base será aberta neste dispositivo.</p>
+<input id="secret" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required>
+<label class="show-secret"><input type="checkbox" id="reveal"> Mostrar senha</label>
+<button type="submit" disabled>Carregando…</button>
+<p id="notice" role="status">Se o carregamento demorar, atualize a página ou abra o link no Chrome ou Safari.</p>
 </form>
 <main hidden>
 <section class="intro">

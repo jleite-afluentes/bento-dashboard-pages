@@ -3,19 +3,37 @@ const loginForm = document.querySelector('#unlock');
 const loginStatus = document.querySelector('#notice');
 const passwordField = document.querySelector('#secret');
 const submitLogin = loginForm.querySelector('button');
+const reveal = document.querySelector('#reveal');
+reveal.addEventListener('change', () => {
+  passwordField.type = reveal.checked ? 'text' : 'password';
+});
 loginForm.addEventListener('submit', async event => {
   event.preventDefault();
   if (submitLogin.disabled) return;
+  const entered = passwordField.value.trim();
+  if (!entered) {
+    loginStatus.textContent = 'Digite a senha para entrar.';
+    passwordField.focus();
+    return;
+  }
   submitLogin.disabled = true;
+  submitLogin.textContent = 'Abrindo…';
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25000);
   loginStatus.textContent = 'Abrindo a base…';
   let failure = 'Não foi possível baixar a base. Confira sua conexão e tente novamente.';
   try {
-    const response = await fetch('./bento.enc', {cache:'no-store'});
+    const response = await fetch('./bento.enc?v=' + loginForm.dataset.version, {cache:'no-store', signal:controller.signal});
     if (!response.ok) throw Error();
     const data = new Uint8Array(await response.arrayBuffer());
-    failure = 'Senha incorreta ou base inválida. Tente novamente.';
-    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(passwordField.value.trim()), 'PBKDF2', false, ['deriveKey']);
+    clearTimeout(timeout);
+    failure = 'Base incompleta ou desatualizada. Atualize a página e tente novamente.';
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+    if (Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') !== loginForm.dataset.version) throw Error();
+    failure = 'Não foi possível verificar a senha. Tente no Chrome ou Safari atualizado.';
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(entered), 'PBKDF2', false, ['deriveKey']);
     const key = await crypto.subtle.deriveKey({name:'PBKDF2', salt:data.slice(0,16), iterations:600000, hash:'SHA-256'}, material, {name:'AES-GCM', length:256}, false, ['decrypt']);
+    failure = 'Senha incorreta. Confira maiúsculas e símbolos em Mostrar senha.';
     const bytes = await crypto.subtle.decrypt({name:'AES-GCM', iv:data.slice(16,28)}, key, data.slice(28));
     failure = 'Erro ao abrir os indicadores. Recarregue a página.';
     const SQL = await initSqlJs();
@@ -30,12 +48,26 @@ loginForm.addEventListener('submit', async event => {
     loginStatus.textContent = failure;
     passwordField.focus();
   } finally {
+    clearTimeout(timeout);
+    reveal.checked = false;
+    passwordField.type = 'password';
     passwordField.value = '';
+    submitLogin.textContent = 'Entrar';
     submitLogin.disabled = false;
   }
 });
 document.querySelector('#exit').onclick = () => location.reload();
 window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+
+window.addEventListener('DOMContentLoaded', () => {
+  if (!window.crypto?.subtle || !window.WebAssembly || typeof initSqlJs !== 'function' || typeof load !== 'function' || typeof queries === 'undefined') {
+    loginStatus.textContent = 'Painel indisponível. Abra o link HTTPS no Chrome ou Safari atualizado e recarregue a página.';
+    return;
+  }
+  submitLogin.disabled = false;
+  submitLogin.textContent = 'Entrar';
+  loginStatus.textContent = 'Digite a senha para acessar o painel.';
+});
 
 function localAnalysis(options) {
   if (!localDatabase) throw new Error('Selecione o arquivo bento.sqlite3 para começar. Os dados são lidos neste dispositivo.');
