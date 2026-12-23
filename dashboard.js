@@ -102,13 +102,13 @@ const weekdayIndex = day => (new Date(day).getUTCDay() + 6) % 7;
 function reservationPanel(days) {
   const history = data.current.agenda || [];
   if (!history.length) return '<p class="note">Base sem histórico de reservas.</p>';
-  const last = history.at(-1).day;
+  const last = history.filter(r=>!r.partial).at(-1).day;
   const records = new Map(history.map(r => [r.day, r]));
   const rows = days.filter(d => d.covered).map(d => records.get(d.day)).filter(Boolean);
   const count = field => total(rows, field);
   const bookings = count('bookings');
   const heading = `<section class="week-picker"><div><h2>Agendamentos · salão inteiro</h2>
-    <p>Histórico de ${range(history[0].day, last)}. Os filtros de segmento e item se aplicam às vendas.</p></div>
+    <p>Histórico de ${range(history[0].day, last)}. ${history.some(r=>r.partial)?'Setembro após 04/09 contém apenas reservas de uma exportação parcial. ':''}Os filtros de segmento e item se aplicam às vendas.</p></div>
     <button type="button" id="recent-bookings" class="delta">Ver última semana completa do histórico</button></section>`;
   if (!bookings) return heading + '<p class="note">Sem registros de agenda neste recorte. As comandas continuam disponíveis abaixo.</p>';
   return heading + cards([
@@ -116,17 +116,17 @@ function reservationPanel(days) {
     ['Pagas ou finalizadas', integer.format(count('paid')+count('finished')), 'Conforme o status na agenda'],
     ['Cancelamentos',integer.format(count('cancelled')),ratio(count('cancelled'),bookings)+' das reservas'],
     ['Faltas',integer.format(count('absent')),ratio(count('absent'),bookings)+' das reservas']
-  ]) + table('Reservas por data de atendimento', ['Dia','Reservas','Clientes distintos','Pagas','Finalizadas','Canceladas','Faltas','Outros status'],
+  ]) + table('Reservas por data de atendimento', ['Dia','Reservas','Clientes agendados','Clientes em todos os status','Pagas','Finalizadas','Canceladas','Faltas','Outros status'],
     days.map(({day,label,covered}) => {
       const r = records.get(day);
-      if (!covered || !r) return [label,!covered || day < history[0].day || day > last ? 'Fora da cobertura' : 'Sem registro', ...Array(6).fill('—')];
-      return [label,r.bookings,r.clients,r.paid,r.finished,r.cancelled,r.absent,r.bookings-r.paid-r.finished-r.cancelled-r.absent];
-    })) + '<p class="note">Clientes por nome, contados uma vez ao dia em todos os status. Uma pessoa pode reservar vários serviços. Outros status incluem agendado, aguardando e em atendimento. A última data pode estar incompleta.</p>';
+      if (!covered || !r) return [label,!covered || day < history[0].day || day > last ? 'Fora da cobertura' : 'Sem registro', ...Array(7).fill('—')];
+      return [label+(r.partial?' *':''),r.bookings,r.scheduled ?? '—',r.clients,r.paid,r.finished,r.cancelled,r.absent,r.bookings-r.paid-r.finished-r.cancelled-r.absent];
+    })) + '<p class="note">Agendados conta cada nome uma vez por data com status Agendado na exportação. * Exportação parcial. Uma pessoa pode reservar vários serviços. Outros status incluem agendado, aguardando e em atendimento. A última data pode estar incompleta.</p>';
 }
 
 dashboard.addEventListener('click', event => {
   if (!event.target.closest('#recent-bookings')) return;
-  const last = data.current.agenda.at(-1).day;
+  const last = data.current.agenda.filter(r=>!r.partial).at(-1).day;
   const monday = offsetDay(last, -weekdayIndex(last) - 7);
   monthlyAgenda = false;
   selectedWeek = monday;
@@ -169,10 +169,10 @@ function capacityPanel(days) {
 }
 
 let monthlyAgenda = false, selectedMonth = '', heatMetric = 'sales';
-const heatFields = {sales:'Faturamento', commands:'Comandas', services:'Itens de serviço', bookings:'Reservas', clients:'Clientes na agenda', cancelled:'Cancelamentos', absent:'Faltas'};
+const heatFields = {sales:'Faturamento', commands:'Comandas', services:'Itens de serviço', scheduled:'Clientes agendados', bookings:'Reservas', clients:'Clientes na agenda', cancelled:'Cancelamentos', absent:'Faltas'};
 function heatMap(days) {
   const agenda = new Map((data.current.agenda || []).map(r => [r.day,r]));
-  const reservations = ['bookings','clients','cancelled','absent'].includes(heatMetric);
+  const reservations = ['scheduled','bookings','clients','cancelled','absent'].includes(heatMetric);
   const points = days.map(({day,row,covered}) => {
     const value = covered ? (reservations ? agenda.get(day) : row)?.[heatMetric] : undefined;
     return {day, value, covered};
@@ -212,9 +212,21 @@ dashboard.addEventListener('click', event => {
   document.querySelector('#day-summary').textContent = [
     date(d),opening(d).label,
     sale ? money(sale.sales)+' em '+sale.commands+' comandas · '+sale.services+' itens de serviço' : 'Sem vendas registradas no filtro',
-    booking ? booking.bookings+' reservas no salão · '+booking.clients+' clientes · '+booking.cancelled+' cancelamentos · '+booking.absent+' faltas' : 'Sem dados da agenda'
+    booking ? booking.bookings+' reservas no salão · '+(booking.scheduled ?? '—')+' clientes agendados · '+booking.clients+' clientes em todos os status · '+booking.cancelled+' cancelamentos · '+booking.absent+' faltas' : 'Sem dados da agenda'
   ].join(' · ');
 });
+
+function upcomingPanel() {
+  const history = data.current.agenda || [];
+  const today = new Intl.DateTimeFormat('sv-SE').format(new Date());
+  const future = history.filter(r=>r.day>=today && r.scheduled != null);
+  const title = 'Clientes agendados · hoje e próximos dias';
+  if (!future.length) return `<section class="panel"><h2>${title}</h2>
+    <p>Sem agenda atualizada para hoje ou datas futuras. A quantidade de clientes é desconhecida.</p></section>`;
+  return table(title, ['Data','Clientes agendados','Serviços agendados'],
+    future.map(r=>[date(r.day),r.scheduled,r.scheduled_services])) +
+    '<p class="note">Salão inteiro, independente do período de vendas. Cada nome com status Agendado conta uma vez por dia na última exportação disponível.</p>';
+}
 
 function agendaView() {
   const {start, cutoff, daily} = data.current;
@@ -256,7 +268,7 @@ function agendaView() {
     <button data-scale="month" aria-pressed="${monthlyAgenda}">Mensal</button>
     <p>${range(chartDays[0].day,chartDays.at(-1).day)}${chartDays.length<countDays?' · período parcial':''}</p></div>
     <label>${monthlyAgenda?'Mês':'Semana'} de referência<select id="week">${options.join('')}</select></label></section>` +
-    heatMap(days) + cards([
+    upcomingPanel() + heatMap(days) + cards([
       [monthlyAgenda?'Faturamento do mês':'Faturamento da semana',money(total(entries,'sales')),'Vendas pela data da comanda'],
       [volumeLabel, integer.format(total(entries,volume)),peak?.[volume] ? 'Pico em ' + date(peak.day) + ' · ' + peak[volume] : 'Sem movimento registrado'],
       ['Comandas totais',integer.format(total(entries,'commands')),'Dentro dos filtros selecionados'],
