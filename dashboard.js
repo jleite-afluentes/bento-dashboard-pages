@@ -137,6 +137,36 @@ dashboard.addEventListener('click', event => {
   custom.requestSubmit();
 });
 
+const positions = {Cabelo:8, Unha:5, Spa:3, Maquiagem:2};
+
+function opening(day) {
+  const modern = day >= '2026-12-01';
+  const i = weekdayIndex(day);
+  if (!modern && i === 6) return {hours:0, label:'Fechado'};
+  const start = modern ? 9 : 8;
+  const end = i === 4 || i === 5 ? 19 : 18;
+  return {hours:end-start, label:`0${start}:00 às ${end}:00`};
+}
+
+function capacityPanel(days) {
+  const filter = controls.segment.value;
+  const segments = Object.entries(positions).filter(([name]) => !filter || filter === name);
+  if (!segments.length || controls.kind.value === 'Produto')
+    return '<p class="note">Capacidade disponível para serviços de Cabelo, Unha, Spa e Maquiagem. Selecione Todos ou Serviço.</p>';
+  const seats = segments.reduce((n,[,v]) => n+v,0);
+  const values = hours => [...segments.map(([,n]) => integer.format(n*hours)), integer.format(seats*hours)];
+  let hours = 0;
+  const rows = days.filter(d => d.covered).map(d => {
+    const schedule = opening(d.day);
+    hours += schedule.hours;
+    return [d.label, schedule.label, ...values(schedule.hours)];
+  });
+  rows.push(['Total',hours+' h',...values(hours)]);
+  return table('Capacidade física · horas de atendimento disponíveis',
+    ['Dia','Expediente',...segments.map(([name,n]) => name+' ('+n+')'),'Total'],rows) +
+    `<p class="note">${seats} posições × ${hours} horas de funcionamento = <strong>${integer.format(seats*hours)} horas de atendimento possíveis</strong> no recorte. Cada posição conta uma hora por hora aberta. Capacidade teórica, sem descontar pausas, bloqueios, feriados ou indisponibilidade da equipe.</p>`;
+}
+
 function agendaView() {
   const {start, cutoff, daily} = data.current;
   const first = start < data.first ? data.first : start;
@@ -173,8 +203,8 @@ function agendaView() {
       ['Faturamento da semana',money(total(entries,'sales')),'Vendas pela data da comanda'],
       [volumeLabel, integer.format(total(entries,volume)),peak?.[volume] ? 'Pico em ' + date(peak.day) + ' · ' + peak[volume] : 'Sem movimento registrado'],
       ['Comandas totais',integer.format(total(entries,'commands')),'Dentro dos filtros selecionados'],
-      ['Ocupação da agenda','Indisponível','Faltam a duração dos atendimentos e as escalas.']
-    ]) + reservationPanel(days) + `<h2>Vendas pela data da comanda</h2><div class="panels">
+      ['Ocupação da agenda','Indisponível','Faltam horários completos e duração dos atendimentos.']
+    ]) + capacityPanel(days) + reservationPanel(days) + `<h2>Vendas pela data da comanda</h2><div class="panels">
     ${chart(volumeLabel + ' por dia',plot(volume),{format:v=>integer.format(v)})}
     ${chart('Faturamento por dia',plot('sales'))}</div>
     ${table('Detalhamento da semana',['Dia','Faturamento','Comandas','Comandas com serviço','Itens de serviço','% do faturamento'],
