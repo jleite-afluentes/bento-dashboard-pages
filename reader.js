@@ -116,7 +116,7 @@ function localAnalysis(options) {
     const methods = rows('methods', dates);
     methods.forEach(row => { row.no_cash = nonCash.includes(row.method); });
     const result = {
-      start: from, cutoff: to, commercial: rows('commercial', filters), mix: rows('mix', filters),
+      start: from, cutoff: to, commercial: rows('commercial', filters), daily: rows('daily', filters), mix: rows('mix', filters),
       ledger: rows('ledger', dates), methods, credit: scalar('credit', dates),
       future: scalar('future', [reference]), gifts: scalar('gifts', dates),
       retention: rows('retention', [...dates, ...dates, to])[0],

@@ -61,11 +61,11 @@ function cards(metrics) {
   </section>`;
 }
 
-function chart(title, rows, { compare = false, maximum } = {}) {
+function chart(title, rows, { compare = false, maximum, format = money } = {}) {
   const scale = maximum || Math.max(1, ...rows.flatMap(row => [Math.abs(row.amount), Math.abs(row.base ?? 0)]));
   const bar = (amount, secondary = false) => `<div class="bar-line">
     <span class="track" aria-hidden="true"><span class="bar ${secondary ? 'secondary' : ''} ${amount < 0 ? 'negative' : ''}" style="width:${100 * Math.abs(amount) / scale}%"></span></span>
-    <span class="amount">${money(amount)}</span></div>`;
+    <span class="amount">${format(amount)}</span></div>`;
   return `<section class="panel chart-panel"><h2>${title}</h2>
     ${compare ? '<p class="legend"><span>Atual</span><span>Anterior</span></p>' : ''}
     <div class="chart">${rows.length ? rows.map(row => `<div class="bar-row">
@@ -93,6 +93,65 @@ function monthlyRows(current, prior, field) {
       base: previous() ? base?.[field] ?? 0 : null, baseLabel: base?.month ? month(base.month) : '' };
   });
 }
+
+let selectedWeek = '';
+const weekdays = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+const offsetDay = (day, n) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
+const weekdayIndex = day => (new Date(day).getUTCDay() + 6) % 7;
+
+function agendaView() {
+  const {start, cutoff, daily} = data.current;
+  const first = start < data.first ? data.first : start;
+  const byDate = new Map(daily.map(row => [row.day, row]));
+  const weeks = [];
+  for (let d = offsetDay(cutoff, -weekdayIndex(cutoff)); offsetDay(d, 6) >= first; d = offsetDay(d, -7)) weeks.push(d);
+  if (!weeks.includes(selectedWeek)) selectedWeek = weeks[0];
+  const days = weekdays.map((name, i) => {
+    const day = offsetDay(selectedWeek, i);
+    const label = name + ' ' + day.slice(5).split('-').reverse().join('/');
+    return {day, label, row: byDate.get(day), covered: day >= first && day <= cutoff};
+  });
+  const entries = days.filter(d => d.row).map(d => d.row);
+  const volume = controls.kind.value === 'Produto' ? 'commands' : 'service_orders';
+  const volumeLabel = volume === 'commands' ? 'Comandas com produto' : 'Comandas com serviço';
+  const peak = [...entries].sort((a,b) => b[volume] - a[volume])[0];
+  const chartDays = days.filter(d => d.covered);
+  const plot = field => chartDays.map(d => ({label:d.label, amount:d.row?.[field] ?? 0}));
+  const mean = (report, field, i) => {
+    const rows = report?.daily.filter(r => weekdayIndex(r.day) === i);
+    return rows?.length ? total(rows, field) / rows.length : null;
+  };
+  const averages = weekdays.map((name, i) => {
+    const rows = daily.filter(r => weekdayIndex(r.day) === i);
+    const avg = mean(data.current, 'sales', i);
+    const base = mean(previous(), 'sales', i);
+    return [name, rows.length, rows.length ? mean(data.current, volume, i).toLocaleString('pt-BR', {maximumFractionDigits:1}) : '—',
+      avg == null ? '—' : money(avg), ...(previous() ? [base == null ? '—' : money(base)] : [])];
+  });
+  return `<section class="week-picker"><div><h2>Movimento semanal</h2>
+    <p>${range(chartDays[0].day, chartDays.at(-1).day)}${chartDays.length < 7 ? ' · semana parcial' : ''}</p></div>
+    <label>Semana de referência<select id="week">${weeks.map(w => `<option value="${w}" ${w===selectedWeek?'selected':''}>${range(w,offsetDay(w,6))}</option>`).join('')}</select></label></section>` +
+    cards([
+      ['Faturamento da semana',money(total(entries,'sales')),'Vendas pela data da comanda'],
+      [volumeLabel, integer.format(total(entries,volume)),peak?.[volume] ? 'Pico em ' + date(peak.day) + ' · ' + peak[volume] : 'Sem movimento registrado'],
+      ['Comandas totais',integer.format(total(entries,'commands')),'Dentro dos filtros selecionados'],
+      ['Ocupação da agenda','Indisponível','Faltam horários atendidos e escalas disponíveis.']
+    ]) + `<div class="panels">
+    ${chart(volumeLabel + ' por dia',plot(volume),{format:v=>integer.format(v)})}
+    ${chart('Faturamento por dia',plot('sales'))}</div>
+    ${table('Detalhamento da semana',['Dia','Faturamento','Comandas','Comandas com serviço','Itens de serviço','% do faturamento'],
+      days.map(({label,row,covered}) => !covered ? [label,'Fora do recorte','—','—','—','—'] :
+      [label,row ? money(row.sales) : 'Sem registro',row?.commands ?? 0,row?.service_orders ?? 0,row?.services ?? 0,ratio(row?.sales ?? 0,total(entries,'sales'))]))}
+    <p class="note">Uma comanda pode incluir vários serviços. O volume indica vendas registradas, sem medir horas ocupadas ou reservas. Dias sem registros podem incluir folgas. O último dia da base pode estar incompleto.</p>
+    ${table('Médias por dia da semana · período completo do filtro',['Dia','Dias com vendas',volumeLabel + ' / dia','Faturamento / dia',...(previous()?['Média no período anterior']:[])],averages)}
+    <p class="note">Médias calculadas apenas sobre datas com vendas no recorte. O faturamento inclui itens sem entrada financeira.</p>`;
+}
+dashboard.addEventListener('change', event => {
+  if (event.target.id !== 'week') return;
+  selectedWeek = event.target.value;
+  render();
+  document.querySelector('#week').focus({preventScroll:true});
+});
 
 function commercialView() {
   const { current } = data;
@@ -265,7 +324,7 @@ function render() {
   if (!endInput.value) endInput.value = data.current.cutoff;
   printButton.disabled = false;
   if (profileView()) profilesView();
-  else dashboard.innerHTML = view === 'commercial' ? commercialView() : financeView();
+  else dashboard.innerHTML = view === 'agenda' ? agendaView() : view === 'commercial' ? commercialView() : financeView();
   document.querySelector('#reference').textContent = `Base até ${date(data.reference)}`;
   document.querySelector('#coverage').textContent = range(data.current.start, data.current.cutoff);
   const prior = previous();

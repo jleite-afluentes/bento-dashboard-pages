@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bento | Dashboard executivo</title>
-<link rel="stylesheet" href="style.css?v=login2">
-<script src="sql-wasm.js?v=login2" defer></script>
-<script src="queries.js?v=login2" defer></script>
-<script src="reader.js?v=login2" defer></script>
-<script src="dashboard.js?v=login2" defer></script>
+<link rel="stylesheet" href="style.css?v=agenda1">
+<script src="sql-wasm.js?v=agenda1" defer></script>
+<script src="queries.js?v=agenda1" defer></script>
+<script src="reader.js?v=agenda1" defer></script>
+<script src="dashboard.js?v=agenda1" defer></script>
 </head>
 <body>
 <header><div class="brand"><span class="mark" aria-hidden="true">B</span><strong>Bento</strong></div><span class="source">AVEC</span><button id="print" type="button" disabled>Imprimir / PDF</button><button type="button" id="exit" hidden>Sair</button></header>
@@ -29,6 +29,7 @@
 <p id="print-context"></p>
 <nav aria-label="Visão do dashboard">
 <button type="button" data-view="commercial" aria-pressed="true">Comercial</button>
+<button type="button" data-view="agenda" aria-pressed="false">Agenda semanal</button>
 <button type="button" data-view="finance" aria-pressed="false">Financeira</button>
 <button type="button" data-view="clients" aria-pressed="false">Clientes</button>
 <button type="button" data-view="professionals" aria-pressed="false">Profissionais</button>
