@@ -110,13 +110,15 @@ function localAnalysis(options) {
     const priorDay = day === last ? priorLast : Math.min(day, priorLast);
     previousBounds = [iso(Date.UTC(year, begin - size, 1)), iso(Date.UTC(year, month - size - 1, priorDay))];
   }
+  const agenda = role === 'agenda' && localDatabase.exec("SELECT 1 FROM sqlite_master WHERE name='reservation_day'").length
+    ? rows('agenda', []) : [];
   function report(from, to) {
     const dates = [from, to];
     const filters = [...dates, segment, segment, kind, kind];
     const methods = rows('methods', dates);
     methods.forEach(row => { row.no_cash = nonCash.includes(row.method); });
     const result = {
-      start: from, cutoff: to, commercial: rows('commercial', filters), daily: rows('daily', filters), mix: rows('mix', filters),
+      start: from, cutoff: to, agenda, commercial: rows('commercial', filters), daily: rows('daily', filters), mix: rows('mix', filters),
       ledger: rows('ledger', dates), methods, credit: scalar('credit', dates),
       future: scalar('future', [reference]), gifts: scalar('gifts', dates),
       retention: rows('retention', [...dates, ...dates, to])[0],
