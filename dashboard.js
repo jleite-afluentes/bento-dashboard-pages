@@ -1,0 +1,381 @@
+const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const integer = new Intl.NumberFormat('pt-BR');
+const percentage = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
+const signed = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'always' });
+const mediumDate = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const printButton = document.querySelector('#print');
+printButton.addEventListener('click', () => window.print());
+window.addEventListener('beforeprint', () => {
+  const context = [document.querySelector('nav [aria-pressed=true]').textContent];
+  if (view !== 'finance') context.push(controls.segment.value || 'Todos os segmentos', controls.kind.value || 'Todos os tipos');
+  if (profileView() && !person && search) context.push('Busca por ' + search);
+  document.querySelector('#print-context').textContent = context.join(' · ');
+  document.body.classList.toggle('print-profile', profileView() && Boolean(person));
+});
+const dashboard = document.querySelector('#dashboard');
+const controls = Object.fromEntries(['period', 'segment', 'kind', 'compare'].map(id => [id, document.querySelector('#' + id)]));
+const buttons = document.querySelectorAll('[data-view]');
+let view = 'commercial';
+let data;
+let request;
+let peopleRequest;
+let person = '';
+let search = '';
+
+const money = cents => currency.format(cents / 100);
+const ratio = (numerator, denominator) => denominator ? percentage.format(numerator / denominator) : '—';
+const total = (rows, field) => rows.reduce((sum, row) => sum + row[field], 0);
+const month = value => value.split('-').reverse().join('/');
+const date = value => mediumDate.format(new Date(value + 'T12:00:00Z'));
+const range = (start, end) => `${date(start)} a ${date(end)}`;
+const escaped = value => String(value).replace(/[&<>"']/g, char => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[char]));
+const key = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('pt-BR');
+const previous = () => controls.compare.checked ? data.previous : null;
+const profileView = () => view === 'clients' || view === 'professionals';
+
+function table(title, headings, rows) {
+  return `<section class="panel">
+    <h2>${escaped(title)}</h2>
+    <div class="table-scroll"><table aria-label="${escaped(title)}">
+      <thead><tr>${headings.map(heading => `<th scope="col">${escaped(heading)}</th>`).join('')}</tr></thead>
+      <tbody>${rows.length ? rows.map(([label, ...values]) => `<tr><th scope="row">${escaped(label)}</th>
+        ${values.map(value => `<td>${escaped(value)}</td>`).join('')}</tr>`).join('')
+    : `<tr><td colspan="${headings.length}">Nenhum registro neste período.</td></tr>`}</tbody>
+    </table></div>
+  </section>`;
+}
+
+function delta(value, base) {
+  if (base == null) return '';
+  if (base === 0) return value === 0 ? '<span class="delta">Sem variação</span>' : '<span class="delta">Base anterior zerada</span>';
+  const rate = (value - base) / Math.abs(base);
+  return `<span class="delta ${rate < 0 ? 'down' : ''}">${signed.format(rate)} vs. anterior</span>`;
+}
+
+function cards(metrics) {
+  return `<section class="metrics" aria-label="Indicadores">
+    ${metrics.map(([label, value, detail, change = '']) => `<article class="card"><p>${label}</p>
+      <strong class="value">${value}</strong><p class="detail">${detail}</p>${change}</article>`).join('')}
+  </section>`;
+}
+
+function chart(title, rows, { compare = false, maximum } = {}) {
+  const scale = maximum || Math.max(1, ...rows.flatMap(row => [Math.abs(row.amount), Math.abs(row.base ?? 0)]));
+  const bar = (amount, secondary = false) => `<div class="bar-line">
+    <span class="track" aria-hidden="true"><span class="bar ${secondary ? 'secondary' : ''} ${amount < 0 ? 'negative' : ''}" style="width:${100 * Math.abs(amount) / scale}%"></span></span>
+    <span class="amount">${money(amount)}</span></div>`;
+  return `<section class="panel chart-panel"><h2>${title}</h2>
+    ${compare ? '<p class="legend"><span>Atual</span><span>Anterior</span></p>' : ''}
+    <div class="chart">${rows.length ? rows.map(row => `<div class="bar-row">
+      <div class="bar-label">${escaped(row.label)}${row.baseLabel ? `<small>${escaped(row.baseLabel)}</small>` : ''}</div>
+      <div>${bar(row.amount)}${row.base != null ? bar(row.base, true) : ''}</div></div>`).join('') : '<p>Nenhum registro neste período.</p>'}</div>
+  </section>`;
+}
+
+function monthlyRows(current, prior, field) {
+  const index = (rows, start) => {
+    const [year, monthNumber] = start.split('-').map(Number);
+    return new Map(rows.map(row => {
+      const [rowYear, rowMonth] = row.month.split('-').map(Number);
+      return [(rowYear - year) * 12 + rowMonth - monthNumber, row];
+    }));
+  };
+  const values = index(current, data.current.start);
+  const historical = previous() ? index(prior, previous().start) : new Map();
+  return [...new Set([...values.keys(), ...historical.keys()])].sort((a, b) => a - b).map(offset => {
+    const row = values.get(offset);
+    const base = historical.get(offset);
+    const [year, m] = data.current.start.split('-').map(Number);
+    const missing = new Date(Date.UTC(year, m - 1 + offset, 1)).toISOString().slice(0, 7);
+    return { label: month(row?.month ?? missing), amount: row?.[field] ?? 0,
+      base: previous() ? base?.[field] ?? 0 : null, baseLabel: base?.month ? month(base.month) : '' };
+  });
+}
+
+function commercialView() {
+  const { current } = data;
+  const prior = previous();
+  const revenue = total(current.commercial, 'sales');
+  const orders = total(current.commercial, 'commands');
+  const priorOrders = prior && total(prior.commercial, 'commands');
+  const eligible = total(current.commercial, 'eligible');
+  const priorEligible = prior && total(prior.commercial, 'eligible');
+  const ticket = eligible ? total(current.commercial, 'ticket_base') / eligible : null;
+  const priorTicket = priorEligible ? total(prior.commercial, 'ticket_base') / priorEligible : null;
+  const mix = new Map();
+  for (const { segment, kind, amount } of current.mix) {
+    const amounts = mix.get(segment) ?? { Produto: 0, Serviço: 0 };
+    amounts[kind] = (amounts[kind] ?? 0) + amount;
+    mix.set(segment, amounts);
+  }
+  const retention = current.retention;
+  return cards([
+    ['Vendas de itens', money(revenue), 'Pela data da comanda', delta(revenue, prior && total(prior.commercial, 'sales'))],
+    ['Comandas com itens', integer.format(orders), 'Data, número e cliente', delta(orders, priorOrders)],
+    ['Ticket médio', ticket != null ? money(ticket) : '—', 'Por comanda elegível', ticket != null ? delta(ticket, priorTicket) : ''],
+    ['Retorno em 90 dias', ratio(retention.returned, retention.eligible), `${integer.format(retention.eligible)} clientes na coorte geral`],
+  ]) + `<div class="panels">
+    <div>${overview()}</div>
+    ${chart('Evolução das vendas', monthlyRows(current.commercial, prior?.commercial ?? [], 'sales'), { compare: !!prior })}
+    ${table('Vendas por segmento', ['Segmento', 'Serviços', 'Produtos', 'Participação'],
+      [...mix].map(([segment, amounts]) => [segment, money(amounts.Serviço), money(amounts.Produto),
+        ratio(amounts.Serviço + amounts.Produto, revenue)]))}
+  </div>
+  <p class="note">Vale-Presente adquirido no período: <strong>${money(current.gifts)}</strong>.
+  Retorno geral e Vale-Presente usam a base completa do período.${mix.has('Sem classificação') ? ' Há itens sem segmento neste recorte.' : ''}</p>`;
+}
+
+function financeView() {
+  const { current } = data;
+  const prior = previous();
+  const values = [
+    ['Com conta informada', 'with_account', 'Registrado no AVEC, sujeito a conciliação'],
+    ['Sem conta informada', 'pending', 'Receitas com confirmação pendente'],
+    ['Sem entrada financeira', 'no_cash', 'Cortesia, Voucher, Vale-Presente e Permuta'],
+  ];
+  const recorded = ['with_account', 'pending', 'no_cash', 'other'].reduce((sum, field) => sum + total(current.ledger, field), 0);
+  const allocation = [...values, ['Outras classificações', 'other']]
+    .map(([label, field]) => [label, total(current.ledger, field)]).filter(([, amount]) => amount);
+  return cards([
+    ...values.map(([label, field, detail]) => {
+      const value = total(current.ledger, field);
+      return [label, money(value), detail, delta(value, prior && total(prior.ledger, field))];
+    }),
+    ['Crédito Cliente', money(current.credit), 'Débitos lançados antes das quitações', delta(current.credit, prior?.credit)],
+  ]) + `<div class="panels">
+    ${chart('Evolução dos valores com conta informada', monthlyRows(current.ledger, prior?.ledger ?? [], 'with_account'), { compare: !!prior })}
+    ${table('Composição dos lançamentos positivos', ['Classificação', 'Valor', 'Participação'],
+      allocation.map(([label, amount]) => [label, money(amount), ratio(amount, recorded)]))}
+    ${table('Pagamento por meio', ['Meio', 'Valor', 'Natureza'],
+      current.methods.map(row => [row.method, money(row.amount), row.no_cash ? 'Sem entrada' : 'A conciliar']))}
+  </div>
+  <p class="note">Após a data de corte: <strong>${money(current.future)}</strong> com datas futuras.
+  Conta informada no AVEC não comprova liquidação bancária.</p>`;
+}
+
+function profileDetail(profile, historical) {
+  if (!profile) return '<p class="note">O perfil selecionado não tem itens no período ou no filtro atual.</p>';
+  const clients = view === 'clients';
+  const retention = profile.retention;
+  return `<h2 class="profile-name">${escaped(profile.name)}</h2>` + cards([
+    [clients ? 'Consumo no período' : 'Vendas atribuídas', money(profile.amount), 'Serviços e produtos', delta(profile.amount, historical?.amount)],
+    ['Comandas', integer.format(profile.commands), 'No período selecionado', delta(profile.commands, historical?.commands)],
+    clients ? ['Última comanda', date(profile.last_visit), 'Dentro do período']
+      : ['Clientes', integer.format(profile.clients), 'Com itens atribuídos', delta(profile.clients, historical?.clients)],
+    clients ? ['Segmentos consumidos', integer.format(profile.portfolio.filter(row => row.label !== 'Sem classificação').length), 'Perfil completo no período']
+      : ['Retorno ao profissional em 90 dias', ratio(retention.same, retention.eligible), `${integer.format(retention.eligible)} clientes elegíveis em serviços`],
+  ]) + `<div class="panels">
+    <div class="full">${portfolio(profile)}</div>
+    ${table(clients ? 'Itens consumidos' : 'Itens atribuídos', ['Item', 'Tipo', 'Linhas', 'Valor'],
+      profile.items.map(row => [row.label, row.kind, integer.format(row.uses), money(row.amount)]))}
+    ${retention ? table('Desfecho de retorno em 90 dias', ['Desfecho', 'Clientes', 'Participação'], [
+      ['Mesmo profissional', retention.same], ['Outro profissional', retention.others],
+      ['Atendimento sem profissional identificado', retention.unidentified],
+      ['Sem novo atendimento observado', retention.eligible - retention.same - retention.others - retention.unidentified],
+    ].map(([label, value]) => [label, integer.format(value), ratio(value, retention.eligible)])) : ''}
+  </div>`;
+}
+
+const palette = { Cabelo: '#19614c', Unha: '#bf6c54', Spa: '#86619d', Copa: '#ba8625', Massagem: '#438398', Maquiagem: '#b34670' };
+
+function composition(rows, title) {
+  const sum = total(rows, 'amount');
+  const positive = rows.filter(row => row.amount > 0);
+  const scale = total(positive, 'amount');
+  let position = 0;
+  const slices = positive.map(row => {
+    const start = position;
+    position += row.amount / scale * 100;
+    return (palette[row.label] || '#849188') + ' ' + start + '% ' + position + '%';
+  });
+  const legend = rows.map(row => `<button class="slice" data-segment="${escaped(row.label)}">
+    <i style="background:${palette[row.label] || '#849188'}"></i>
+    <span>${escaped(row.label)}</span><strong>${ratio(row.amount, sum)}</strong><span>${money(row.amount)}</span>
+  </button>`).join('');
+  return `<section class="panel composition"><h2>${title}</h2>
+    <div class="distribution"><div class="ring" style="background:${slices.length ? 'conic-gradient(' + slices.join(',') + ')' : '#eef1ea'}">
+      <strong>${money(sum)}</strong></div><div class="slices">${legend || 'Sem vendas no recorte.'}</div></div>
+    <p class="detail">Selecione um segmento para filtrar os resultados.</p></section>`;
+}
+
+function overview() {
+  const bySegment = new Map();
+  for (const row of data.current.mix) {
+    bySegment.set(row.segment, (bySegment.get(row.segment) || 0) + row.amount);
+  }
+  const rows = [...bySegment].map(([label, amount]) => ({ label, amount })).sort((a,b) => b.amount - a.amount);
+  return composition(rows, 'Participação nas vendas') + (profileView() ? '' : `
+    <div class="actions"><button data-view="clients">Ver clientes ↗</button>
+      <button data-view="professionals">Ver profissionais ↗</button></div>`);
+}
+
+function portfolio(profile) {
+  const rows = profile.portfolio;
+  return composition(rows, 'Perfil completo no período · todos os segmentos e tipos') +
+    table('Composição do perfil', ['Segmento', 'Serviços', 'Produtos', 'Itens distintos'],
+      rows.map(row => [row.label, money(row.services), money(row.products), row.variety]));
+}
+
+function listProfiles() {
+  const list = document.querySelector('#people-list');
+  const sales = total(data.current.commercial, 'sales');
+  const matches = data.listing.filter(item => key(item.name).includes(key(search)));
+  list.innerHTML = matches.map(item => `<button class="person" data-person="${escaped(item.name)}" aria-pressed="${item.name === person}">
+    <span>${escaped(item.name)}</span><strong>${ratio(item.amount, sales)}</strong>
+    <small>${money(item.amount)} · ${integer.format(item.commands)} comandas</small></button>`).join('')
+    || '<p>Nenhum perfil encontrado.</p>';
+  document.querySelector('#people-count').textContent = integer.format(matches.length) + ' perfis';
+}
+
+function profilesView() {
+  const label = view === 'clients' ? 'Clientes' : 'Profissionais';
+  const sales = total(data.current.commercial, 'sales');
+  const attributed = total(data.listing, 'amount');
+  dashboard.innerHTML = `<div class="ranking-summary"><strong>${label} · ${escaped(controls.segment.value || 'Todos os segmentos')}</strong>
+    <span>Participação sobre ${money(sales)} em vendas filtradas</span>
+    <span>Sem identificação · ${money(sales - attributed)}</span></div>
+    <div class="profiles">
+    <aside class="panel directory"><h2>${label}</h2>
+      <label for="people-search">Buscar por nome<input id="people-search" type="search" autocomplete="off" value="${escaped(search)}"></label>
+      <p id="people-count" class="detail"></p><div id="people-list"></div>
+    </aside>
+    <section id="profile-detail">${person ? profileDetail(data.profile, previous() ? data.previous_profile : null)
+      : overview() + '<p class="note">Selecione um nome no ranking para explorar o perfil.</p>'}</section>
+  </div>`;
+  listProfiles();
+  document.querySelector('#people-search').addEventListener('input', event => {
+    search = event.target.value;
+    listProfiles();
+  });
+  document.querySelector('#people-list').addEventListener('click', event => {
+    const selected = event.target.closest('[data-person]');
+    if (selected) selectPerson(selected.dataset.person);
+  });
+}
+
+function render() {
+  if (!data) return;
+  for (const input of [startInput, endInput]) {
+    input.min = data.first;
+    input.max = data.reference;
+  }
+  if (!startInput.value) startInput.value = data.current.start;
+  if (!endInput.value) endInput.value = data.current.cutoff;
+  printButton.disabled = false;
+  if (profileView()) profilesView();
+  else dashboard.innerHTML = view === 'commercial' ? commercialView() : financeView();
+  document.querySelector('#reference').textContent = `Base até ${date(data.reference)}`;
+  document.querySelector('#coverage').textContent = range(data.current.start, data.current.cutoff);
+  const prior = previous();
+  document.querySelector('#baseline').textContent = !controls.compare.checked || !data.previous_bounds ? ''
+    : prior ? `Anterior · ${range(prior.start, prior.cutoff)}${data.first > prior.start ? ' · cobertura parcial' : ''}`
+      : 'Sem histórico para o período anterior';
+}
+
+async function fetchAnalysis(signal, selected = '') {
+  const options = new URLSearchParams({ view, period: controls.period.value });
+  if (controls.period.value === 'custom') {
+    options.set('start', appliedStart);
+    options.set('end', appliedEnd);
+  }
+  if (view !== 'finance') {
+    options.set('segment', controls.segment.value);
+    options.set('kind', controls.kind.value);
+  }
+  if (selected) options.set('person', selected);
+  if (typeof localAnalysis === 'function') return localAnalysis(options);
+  const response = await fetch(`/api/analysis?${options}`, { signal });
+  if (!response.ok) {
+    throw new Error(response.status === 403
+      ? 'Perfis individuais estão disponíveis somente no computador do dashboard.'
+      : 'Não foi possível carregar os indicadores. Verifique a base e o servidor.');
+  }
+  return response.json();
+}
+
+async function selectPerson(selected) {
+  peopleRequest?.abort();
+  peopleRequest = new AbortController();
+  const { signal } = peopleRequest;
+  printButton.disabled = true;
+  person = selected;
+  listProfiles();
+  const detail = document.querySelector('#profile-detail');
+  detail.innerHTML = '<p role="status">Carregando perfil…</p>';
+  try {
+    const result = await fetchAnalysis(signal, selected);
+    if (signal.aborted) return;
+    data = result;
+    printButton.disabled = false;
+    detail.innerHTML = profileDetail(result.profile, previous() ? result.previous_profile : null);
+  } catch (error) {
+    if (!signal.aborted) detail.innerHTML = `<p role="alert">${escaped(error.message)}</p>`;
+  }
+}
+
+async function load() {
+  request?.abort();
+  peopleRequest?.abort();
+  request = new AbortController();
+  const { signal } = request;
+  printButton.disabled = true;
+  data = null;
+  dashboard.innerHTML = '<p role="status">Carregando indicadores…</p>';
+  document.querySelector('#coverage').textContent = '';
+  document.querySelector('#baseline').textContent = '';
+  try {
+    const result = await fetchAnalysis(signal, person);
+    if (signal.aborted) return;
+    data = result;
+    render();
+  } catch (error) {
+    if (!signal.aborted) dashboard.innerHTML = `<p role="alert">${escaped(error.message)}</p>`;
+  }
+}
+
+const custom = document.querySelector('#custom');
+const startInput = document.querySelector('#start');
+const endInput = document.querySelector('#end');
+let appliedStart;
+let appliedEnd;
+custom.addEventListener('submit', event => {
+  event.preventDefault();
+  if (startInput.value > endInput.value) {
+    endInput.setCustomValidity('A data final deve ser igual ou posterior ao início.');
+    endInput.reportValidity();
+    return;
+  }
+  appliedStart = startInput.value;
+  appliedEnd = endInput.value;
+  load();
+});
+custom.addEventListener('input', () => endInput.setCustomValidity(''));
+controls.period.addEventListener('change', () => {
+  custom.hidden = controls.period.value !== 'custom';
+  if (custom.hidden) load();
+  else custom.requestSubmit();
+});
+for (const control of [controls.segment, controls.kind]) control.addEventListener('change', load);
+dashboard.addEventListener('click', event => {
+  const filter = event.target.closest('[data-segment]');
+  if (filter) {
+    controls.segment.value = filter.dataset.segment;
+    if (profileView()) controls.kind.value = '';
+    load();
+  }
+  const destination = event.target.closest('[data-view]');
+  if (destination) document.querySelector('nav [data-view="' + destination.dataset.view + '"]').click();
+});
+controls.compare.addEventListener('change', render);
+buttons.forEach(button => button.addEventListener('click', () => {
+  if (view === button.dataset.view) return;
+  view = button.dataset.view;
+  person = '';
+  search = '';
+  buttons.forEach(option => option.setAttribute('aria-pressed', String(option === button)));
+  document.querySelectorAll('[data-sales-filter]').forEach(filter => { filter.hidden = view === 'finance'; });
+  load();
+}));
+load();

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bento | Dashboard executivo</title>
+<link rel="stylesheet" href="style.css">
+<script src="sql-wasm.js" defer></script>
+<script src="queries.js" defer></script>
+<script src="reader.js" defer></script>
+<script src="dashboard.js" defer></script>
+</head>
+<body>
+<header><div class="brand"><span class="mark" aria-hidden="true">B</span><strong>Bento</strong></div><span class="source">Base local · AVEC</span><button id="print" type="button" disabled>Imprimir / PDF</button></header>
+<main>
+<label id="open-db">Abrir base do Bento neste dispositivo
+<input type="file" accept=".sqlite3,.sqlite,.db" id="database"></label>
+<section class="intro">
+<div><p class="eyebrow">GESTÃO EXECUTIVA</p><h1>Dashboard executivo</h1></div>
+<p id="reference" class="reference"></p>
+</section>
+<p id="print-context"></p>
+<nav aria-label="Visão do dashboard">
+<button type="button" data-view="commercial" aria-pressed="true">Comercial</button>
+<button type="button" data-view="finance" aria-pressed="false">Financeira</button>
+<button type="button" data-view="clients" aria-pressed="false">Clientes</button>
+<button type="button" data-view="professionals" aria-pressed="false">Profissionais</button>
+</nav>
+<section class="filters" aria-label="Filtros da análise">
+<label for="period">Período
+<select id="period">
+<option value="month">Mês atual</option><option value="quarter">Trimestre atual</option>
+<option value="semester">Semestre atual</option><option value="year">Ano atual</option>
+<option value="custom">Período personalizado</option><option value="all">Todo o histórico</option>
+</select></label>
+<form id="custom" hidden>
+<label>De<input type="date" id="start" required></label>
+<label>Até<input type="date" id="end" required></label>
+<button type="submit">Aplicar</button>
+</form>
+<label for="segment" data-sales-filter>Segmento
+<select id="segment"><option value="">Todos</option><option>Cabelo</option><option>Unha</option><option>Maquiagem</option><option>Massagem</option><option>Spa</option><option>Copa</option><option>Sem classificação</option></select></label>
+<label for="kind" data-sales-filter>Tipo de item
+<select id="kind"><option value="">Todos</option><option>Serviço</option><option>Produto</option></select></label>
+<label class="check"><input id="compare" type="checkbox" checked> Comparar com período anterior</label>
+</section>
+<div class="coverage"><p id="coverage"></p><p id="baseline"></p></div>
+<div id="dashboard"><p role="status">Carregando indicadores…</p></div>
+</main>
+</body>
+</html>
